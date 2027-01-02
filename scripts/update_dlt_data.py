@@ -5,10 +5,9 @@
 =======================================================
 1. 从 500 彩票网抓取最近 120 期真实开奖（复用根目录 dlt_live.py 的抓取与解析）
 2. 若出现新一期：
-   - 更新 data.json
-   - 更新 index.html 里的内置 FALLBACK 快照
+   - 更新 data.json 与 data.js 里的内置 FALLBACK 快照
    - 同步 android-app/www/ 与 assets/public/ 两份离线快照
-   - 自动 bump version.json / index.html 的 APP_VERSION / sw.js 缓存名
+   - 自动 bump version.json / app.js 的 APP_VERSION / index.html 资源版本 / sw.js 缓存名
      → 已安装 App 的用户点「检查更新」会收到「发现新版本」提示
 3. 没有新期则什么都不改（Actions 里不会产生空提交）
 
@@ -31,7 +30,10 @@ COPIES = [
     ROOT / "android-app" / "www",
     ROOT / "android-app" / "android" / "app" / "src" / "main" / "assets" / "public",
 ]
-WEB_FILES = ["index.html", "data.json", "version.json", "sw.js"]
+WEB_FILES = [
+    "index.html", "style.css", "app.js", "data.js", "data.json",
+    "version.json", "sw.js", "manifest.webmanifest",
+]
 
 
 def compact(data):
@@ -85,13 +87,27 @@ def main():
     # ---- data.json ----
     data_path.write_text(compact(data) + "\n", encoding="utf-8")
 
-    # ---- index.html：FALLBACK 快照 + APP_VERSION + 注释里的更新说明 ----
+    # ---- data.js：内置 FALLBACK 快照 ----
+    dp = ROOT / "data.js"
+    dj = dp.read_text(encoding="utf-8")
+    dj = replace_one(dj, r"^window\.DLT_FALLBACK = \[.*\];$",
+                     "window.DLT_FALLBACK = " + compact(data) + ";", "DLT_FALLBACK")
+    dp.write_text(dj, encoding="utf-8")
+
+    # ---- app.js：APP_VERSION ----
+    ap = ROOT / "app.js"
+    aj = ap.read_text(encoding="utf-8")
+    aj = replace_one(aj, r'var APP_VERSION = "[^"]+";',
+                     'var APP_VERSION = "%s";' % new_ver, "APP_VERSION")
+    ap.write_text(aj, encoding="utf-8")
+
+    # ---- index.html：静态资源 ?v= 版本参数与页脚版本号 ----
     ip = ROOT / "index.html"
     idx = ip.read_text(encoding="utf-8")
-    idx = replace_one(idx, r"^const FALLBACK = \[.*\];$",
-                      "const FALLBACK = " + compact(data) + ";", "FALLBACK")
-    idx = replace_one(idx, r"var APP_VERSION = '[^']+';",
-                      "var APP_VERSION = '%s';" % new_ver, "APP_VERSION")
+    idx, n = re.subn(r"\?v=[0-9.]+", "?v=" + new_ver, idx)
+    if n < 1:
+        raise RuntimeError("替换失败: index.html 资源版本参数")
+    idx = re.sub(r">v[0-9.]+<", ">v" + new_ver + "<", idx)
     ip.write_text(idx, encoding="utf-8")
 
     # ---- sw.js：换缓存名，避免老用户读到旧数据 ----
