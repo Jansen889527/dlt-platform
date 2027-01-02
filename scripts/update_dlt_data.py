@@ -16,7 +16,9 @@
 退出码 0 表示成功（含"无新期"），非 0 表示抓取/解析失败。
 """
 import json
+import os
 import re
+import subprocess
 import sys
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -129,6 +131,17 @@ def main():
             continue
         for f in WEB_FILES:
             (d / f).write_bytes((ROOT / f).read_bytes())
+
+    # ---- Actions 下主动暂存全部网页文件 ----
+    # 线上工作流的 git add 仍只列了旧版 4 个文件；修改工作流需要额外权限，
+    # 因此在脚本里补齐多文件架构新增的 style.css / app.js / data.js /
+    # manifest.webmanifest，保证新一期同步时版本号与资源一起提交上线。
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        paths = list(WEB_FILES)
+        www = ROOT / "android-app" / "www"
+        if www.is_dir():
+            paths += ["android-app/www/" + f for f in WEB_FILES]
+        subprocess.run(["git", "add"] + paths, cwd=ROOT, check=True)
 
     print("UPDATED version=%s cache=%s 期数=%d 最新=%s/%s" %
           (new_ver, new_cache, len(data), new_code, data[0]["date"]))
